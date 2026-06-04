@@ -84,10 +84,19 @@ public class HashTablePanel extends JPanel {
         table.setEnabled(false);
 
         JTableHeader header = table.getTableHeader();
-        header.setBackground(COLOR_HEADER); header.setForeground(Color.WHITE);
-        header.setFont(new Font("SansSerif", Font.BOLD, 12));
+        header.setDefaultRenderer(new DefaultTableCellRenderer() {
+            public Component getTableCellRendererComponent(
+                    JTable t, Object value, boolean isSelected, boolean hasFocus, int row, int col) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(t, value, isSelected, hasFocus, row, col);
+                lbl.setBackground(COLOR_HEADER);
+                lbl.setForeground(Color.WHITE);
+                lbl.setFont(new Font("SansSerif", Font.BOLD, 12));
+                lbl.setHorizontalAlignment(SwingConstants.CENTER);
+                lbl.setOpaque(true);
+                return lbl;
+            }
+        });
         header.setPreferredSize(new Dimension(header.getWidth(), 26));
-
         refreshColWidths();
         JScrollPane scroll = new JScrollPane(table);
         scroll.setBorder(BorderFactory.createEmptyBorder());
