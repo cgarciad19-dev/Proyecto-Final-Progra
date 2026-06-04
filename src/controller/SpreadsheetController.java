@@ -10,13 +10,20 @@ import model.SheetList;
  * Responsabilidades:
  *   1. Gestionar la lista de hojas y la hoja activa.
  *   2. Escribir valores/fórmulas en celdas.
- *   3. Evaluar fórmulas: =SUMA, =MULT, =A1+B2, =A1*B2, referencias simples.
+ *   3. Evaluar fórmulas: =SUMA, =MULT, =PROM, =MAX, =MIN, =CONTAR,
+ *      operaciones binarias y referencias simples.
  *
  * Fórmulas soportadas:
  *   =SUMA(A1:A5)        suma de rango
  *   =MULT(A1:A5)        producto de rango
+ *   =PROM(A1:A5)        promedio de rango
+ *   =MAX(A1:A5)         valor máximo del rango
+ *   =MIN(A1:A5)         valor mínimo del rango
+ *   =CONTAR(A1:A5)      cantidad de celdas con valor
  *   =A1+B2              suma de dos celdas
+ *   =A1-B2              resta de dos celdas
  *   =A1*B2              multiplicación de dos celdas
+ *   =A1/B2              división de dos celdas
  *   =A1+5               celda + número literal
  *   =10*B3              número literal * celda
  *   =A1                 referencia simple (copia el valor)
@@ -135,11 +142,35 @@ public class SpreadsheetController {
                 return multRange(range, sheet);
             }
 
+            // ── PROM(rango) ────────────────────────────────────────────────
+            if (expr.startsWith("PROM(") && expr.endsWith(")")) {
+                String range = expr.substring(5, expr.length() - 1);
+                return promRange(range, sheet);
+            }
+
+            // ── MAX(rango) ─────────────────────────────────────────────────
+            if (expr.startsWith("MAX(") && expr.endsWith(")")) {
+                String range = expr.substring(4, expr.length() - 1);
+                return maxRange(range, sheet);
+            }
+
+            // ── MIN(rango) ─────────────────────────────────────────────────
+            if (expr.startsWith("MIN(") && expr.endsWith(")")) {
+                String range = expr.substring(4, expr.length() - 1);
+                return minRange(range, sheet);
+            }
+
+            // ── CONTAR(rango) ──────────────────────────────────────────────
+            if (expr.startsWith("CONTAR(") && expr.endsWith(")")) {
+                String range = expr.substring(7, expr.length() - 1);
+                return contarRange(range, sheet);
+            }
+
             // ── Expresión binaria: operandoA OP operandoB ──────────────────
-            // Buscar el operador + o * (de derecha a izquierda para respetar
-            // la precedencia básica; aquí solo hay un operador por fórmula)
             int plusIdx  = expr.lastIndexOf('+');
+            int minusIdx = expr.lastIndexOf('-');
             int multIdx  = expr.lastIndexOf('*');
+            int divIdx   = expr.lastIndexOf('/');
 
             if (plusIdx > 0) {
                 double left  = resolveOperand(expr.substring(0, plusIdx).trim(), sheet);
@@ -147,10 +178,22 @@ public class SpreadsheetController {
                 return left + right;
             }
 
+            if (minusIdx > 0) {
+                double left  = resolveOperand(expr.substring(0, minusIdx).trim(), sheet);
+                double right = resolveOperand(expr.substring(minusIdx + 1).trim(), sheet);
+                return left - right;
+            }
+
             if (multIdx > 0) {
                 double left  = resolveOperand(expr.substring(0, multIdx).trim(), sheet);
                 double right = resolveOperand(expr.substring(multIdx + 1).trim(), sheet);
                 return left * right;
+            }
+
+            if (divIdx > 0) {
+                double left  = resolveOperand(expr.substring(0, divIdx).trim(), sheet);
+                double right = resolveOperand(expr.substring(divIdx + 1).trim(), sheet);
+                return right != 0 ? left / right : 0;
             }
 
             // ── Referencia simple: =A1 ─────────────────────────────────────
@@ -202,6 +245,61 @@ public class SpreadsheetController {
     }
 
     /**
+     * Promedio de los valores numéricos en un rango, ej: "A1:B3"
+     */
+    private double promRange(String range, Sheet sheet) {
+        int[][] bounds = parseRange(range);
+        double  sum    = 0;
+        int     count  = 0;
+        for (int r = bounds[0][0]; r <= bounds[1][0]; r++)
+            for (int c = bounds[0][1]; c <= bounds[1][1]; c++) {
+                double v = sheet.getCell(r, c).getNumericValue();
+                if (v != 0) { sum += v; count++; }
+            }
+        return count > 0 ? sum / count : 0;
+    }
+
+    /**
+     * Valor máximo en un rango, ej: "A1:B3"
+     */
+    private double maxRange(String range, Sheet sheet) {
+        int[][] bounds = parseRange(range);
+        double  max    = Double.NEGATIVE_INFINITY;
+        for (int r = bounds[0][0]; r <= bounds[1][0]; r++)
+            for (int c = bounds[0][1]; c <= bounds[1][1]; c++) {
+                double v = sheet.getCell(r, c).getNumericValue();
+                if (v > max) max = v;
+            }
+        return max == Double.NEGATIVE_INFINITY ? 0 : max;
+    }
+
+    /**
+     * Valor mínimo en un rango, ej: "A1:B3"
+     */
+    private double minRange(String range, Sheet sheet) {
+        int[][] bounds = parseRange(range);
+        double  min    = Double.POSITIVE_INFINITY;
+        for (int r = bounds[0][0]; r <= bounds[1][0]; r++)
+            for (int c = bounds[0][1]; c <= bounds[1][1]; c++) {
+                double v = sheet.getCell(r, c).getNumericValue();
+                if (v != 0 && v < min) min = v;
+            }
+        return min == Double.POSITIVE_INFINITY ? 0 : min;
+    }
+
+    /**
+     * Cuenta celdas con valor distinto de 0 en un rango, ej: "A1:B3"
+     */
+    private double contarRange(String range, Sheet sheet) {
+        int[][] bounds = parseRange(range);
+        int     count  = 0;
+        for (int r = bounds[0][0]; r <= bounds[1][0]; r++)
+            for (int c = bounds[0][1]; c <= bounds[1][1]; c++)
+                if (sheet.getCell(r, c).getNumericValue() != 0) count++;
+        return count;
+    }
+
+    /**
      * Parsea un rango "A1:B3" → {{rowStart, colStart}, {rowEnd, colEnd}}
      */
     private int[][] parseRange(String range) {
@@ -216,7 +314,6 @@ public class SpreadsheetController {
      */
     private int[] parseCellRef(String ref) {
         ref = ref.trim().toUpperCase();
-        // Separar letras de dígitos
         int i = 0;
         while (i < ref.length() && Character.isLetter(ref.charAt(i))) i++;
         String colStr = ref.substring(0, i);
