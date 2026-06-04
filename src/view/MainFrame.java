@@ -13,7 +13,7 @@ import java.io.*;
  * Layout:
  *   - Barra de menú (Archivo, Hoja)
  *   - Centro: SpreadsheetPanel (cuadrícula)
- *   - Sur:    pestañas de hojas (JTabbedPane-like con botones)
+ *   - Sur:    pestañas de hojas (botones)
  */
 public class MainFrame extends JFrame {
 
@@ -128,7 +128,7 @@ public class MainFrame extends JFrame {
 
     private void refreshTabBar() {
         tabBar.removeAll();
-        String[] names = controller.getSheetNames();
+        String[] names  = controller.getSheetNames();
         int      active = controller.getActiveSheetIndex();
 
         for (int i = 0; i < names.length; i++) {
@@ -200,65 +200,122 @@ public class MainFrame extends JFrame {
         spreadsheetPanel.refresh();
     }
 
-    // ─── Guardar / Abrir (CSV simple) ─────────────────────────────────────────
+    // ─── Guardar (CSV) ────────────────────────────────────────────────────────
 
     private void guardarArchivo() {
         JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Guardar hoja");
+        chooser.setDialogTitle("Guardar hoja como CSV");
         chooser.setSelectedFile(new File(controller.getActiveSheet().getName() + ".csv"));
+
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
 
         File file = chooser.getSelectedFile();
+        // Agregar extensión .csv si no la tiene
+        if (!file.getName().toLowerCase().endsWith(".csv"))
+            file = new File(file.getAbsolutePath() + ".csv");
+
         try (PrintWriter pw = new PrintWriter(new FileWriter(file))) {
             int rows = controller.getActiveSheet().getRows();
             int cols = controller.getActiveSheet().getCols();
+
             for (int r = 0; r < rows; r++) {
                 StringBuilder line = new StringBuilder();
                 for (int c = 0; c < cols; c++) {
                     if (c > 0) line.append(",");
                     String raw = controller.getRawValue(r, c);
-                    // Escapar comas y comillas
+                    if (raw == null) raw = "";
+                    // Escapar comas y comillas dobles dentro del valor
                     if (raw.contains(",") || raw.contains("\""))
                         raw = "\"" + raw.replace("\"", "\"\"") + "\"";
                     line.append(raw);
                 }
                 pw.println(line);
             }
-            JOptionPane.showMessageDialog(this, "Guardado en:\n" + file.getAbsolutePath(),
+
+            JOptionPane.showMessageDialog(this,
+                "Hoja guardada correctamente en:\n" + file.getAbsolutePath(),
                 "Guardado", JOptionPane.INFORMATION_MESSAGE);
+
         } catch (IOException ex) {
-            JOptionPane.showMessageDialog(this, "Error al guardar: " + ex.getMessage(),
+            JOptionPane.showMessageDialog(this,
+                "Error al guardar: " + ex.getMessage(),
                 "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
+    // ─── Abrir (CSV) ──────────────────────────────────────────────────────────
+
     private void abrirArchivo() {
         JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Abrir CSV");
+        chooser.setDialogTitle("Abrir archivo CSV");
+
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
 
         File file = chooser.getSelectedFile();
+
         try (BufferedReader br = new BufferedReader(new FileReader(file))) {
-            // Crear nueva hoja con el nombre del archivo
-            String name = file.getName().replaceAll("\\.csv$", "");
+
+            // Nombre de la nueva hoja = nombre del archivo sin extensión
+            String name = file.getName().replaceAll("(?i)\\.csv$", "");
             controller.addSheet(name);
+
+            int maxCols = controller.getActiveSheet().getCols();
+            int maxRows = controller.getActiveSheet().getRows();
 
             String line;
             int row = 0;
-            while ((line = br.readLine()) != null && row < controller.getActiveSheet().getRows()) {
-                String[] cells = line.split(",", -1);
-                for (int col = 0; col < cells.length && col < controller.getActiveSheet().getCols(); col++) {
-                    String val = cells[col].trim().replaceAll("^\"|\"$", "").replace("\"\"", "\"");
-                    if (!val.isEmpty()) controller.setCellValue(row, col, val);
+            while ((line = br.readLine()) != null && row < maxRows) {
+                // Parser CSV simple: respeta campos entre comillas con comas internas
+                String[] cells = parseCsvLine(line);
+                for (int col = 0; col < cells.length && col < maxCols; col++) {
+                    String val = cells[col].trim();
+                    if (!val.isEmpty())
+                        controller.setCellValue(row, col, val);
                 }
                 row++;
             }
+
             refreshTabBar();
             spreadsheetPanel.refresh();
+
+            JOptionPane.showMessageDialog(this,
+                "Archivo cargado en nueva hoja \"" + name + "\".",
+                "Abierto", JOptionPane.INFORMATION_MESSAGE);
+
         } catch (IOException ex) {
-            JOptionPane.showMessageDialog(this, "Error al abrir: " + ex.getMessage(),
+            JOptionPane.showMessageDialog(this,
+                "Error al abrir: " + ex.getMessage(),
                 "Error", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    /**
+     * Parser CSV simple que respeta campos entre comillas con comas internas.
+     */
+    private String[] parseCsvLine(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        boolean inQuotes = false;
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '"') {
+                // comilla doble escapada dentro de campo entre comillas
+                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    sb.append('"');
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (c == ',' && !inQuotes) {
+                fields.add(sb.toString());
+                sb.setLength(0);
+            } else {
+                sb.append(c);
+            }
+        }
+        fields.add(sb.toString());
+        return fields.toArray(new String[0]);
     }
 
     // ─── Ventana de Tabla Hash ────────────────────────────────────────────────
